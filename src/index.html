@@ -4,13 +4,143 @@
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Portfolio</title>
+    <title>Jkeroro · Welcome to my room</title>
+    <meta name="description" content="Jkeroro's room, rebuilt in 3D. Click around to see KeroCam, my GitHub, my PC build and more. Cybersecurity student and front-end developer.">
+    <meta name="theme-color" content="#0b0b12">
+    <link rel="canonical" href="https://3d-portfolio-jade-xi.vercel.app/">
+
+    <!-- link previews (LinkedIn, iMessage, Slack, X, Discord ...) -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Jkeroro">
+    <meta property="og:title" content="Jkeroro · Welcome to my room">
+    <meta property="og:description" content="My room, rebuilt in 3D. Click around to see what I build, use and love.">
+    <meta property="og:url" content="https://3d-portfolio-jade-xi.vercel.app/">
+    <meta property="og:image" content="https://3d-portfolio-jade-xi.vercel.app/og-image.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Jkeroro's room at night: sofa, desk with a curved monitor, PC build and Nanoleaf lights">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Jkeroro · Welcome to my room">
+    <meta name="twitter:description" content="My room, rebuilt in 3D. Click around to see what I build, use and love.">
+    <meta name="twitter:image" content="https://3d-portfolio-jade-xi.vercel.app/og-image.jpg">
+
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+    <style>
+        /* The plain-HTML room: read by screen readers and search engines,
+           shown instead of the 3D room when the browser can't run it. */
+        .static-room {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        html.no-webgl #root { display: none; }
+        html.no-webgl body { overflow: auto; }
+        html.no-webgl .static-room {
+            position: static;
+            width: auto;
+            height: auto;
+            overflow: visible;
+            clip: auto;
+            clip-path: none;
+            white-space: normal;
+            display: block;
+            min-height: 100vh;
+            margin: 0;
+            background: radial-gradient(120% 80% at 70% 0%, #2a2140 0%, #0b0b12 60%);
+            color: #fff;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        html.no-webgl .static-room__img {
+            display: block;
+            width: 100%;
+            max-height: 62vh;
+            object-fit: cover;
+        }
+        html.no-webgl .static-room__body {
+            max-width: 880px;
+            margin: 0 auto;
+            padding: 36px 24px 64px;
+        }
+        html.no-webgl .static-room__eyebrow {
+            margin: 0;
+            font-size: 12px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: #b49cff;
+        }
+        html.no-webgl .static-room h1 {
+            margin: 6px 0 8px;
+            font-family: "Bangers", system-ui;
+            font-weight: normal;
+            font-size: 54px;
+            letter-spacing: 2px;
+        }
+        html.no-webgl .static-room__sub { margin: 0 0 14px; color: rgba(255,255,255,0.8); }
+        html.no-webgl .static-room__note { margin: 0 0 28px; font-size: 13px; color: rgba(255,255,255,0.55); }
+        html.no-webgl .static-room a { color: #c8b6ff; }
+        html.no-webgl .static-room__list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 14px;
+        }
+        html.no-webgl .static-room__item {
+            padding: 18px 20px;
+            border-radius: 16px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        html.no-webgl .static-room__item h2 {
+            margin: 0 0 6px;
+            font-family: "Bangers", system-ui;
+            font-weight: normal;
+            font-size: 26px;
+            letter-spacing: 1px;
+        }
+        html.no-webgl .static-room__item p { margin: 0 0 10px; font-size: 14px; line-height: 1.55; color: rgba(255,255,255,0.78); }
+        html.no-webgl .static-room__item a { font-size: 13px; text-decoration: none; }
+        @font-face {
+            font-family: "Bangers";
+            src: url("/bangers-v20-latin-regular.woff") format("woff");
+            font-display: swap;
+        }
+    </style>
+    <noscript>
+        <style>
+            #root { display: none; }
+            .static-room { position: static; width: auto; height: auto; overflow: visible; clip: auto; clip-path: none; white-space: normal; }
+        </style>
+    </noscript>
+    <script>
+        // Decide before anything loads: can this browser run the 3D room?
+        // (no WebGL, or WebGL only in software = no). ?static forces the plain
+        // version, ?3d forces the room.
+        (function () {
+            var q = location.search;
+            if (/[?&]3d\b/.test(q)) return;
+            var ok = false;
+            try {
+                var c = document.createElement("canvas");
+                var o = { failIfMajorPerformanceCaveat: true };
+                ok = !!(c.getContext("webgl2", o) || c.getContext("webgl", o));
+            } catch (e) {}
+            if (!ok || /[?&]static\b/.test(q)) document.documentElement.classList.add("no-webgl");
+        })();
+    </script>
 </head>
 <body>
+    <!--static-room-->
     <div id="root"></div>
-    <script type="module" src="./index.jsx"></script></body>
+    <script type="module" src="./index.jsx"></script>
     <script src="https://www.unpkg.com/siteloader"></script>
+</body>
 </html>

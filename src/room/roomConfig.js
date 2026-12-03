@@ -4,6 +4,9 @@
 
 export const ROOM_BASE = "./models/room/";
 
+// "Take a tour" visits these in order (each one ~7 s, then back out).
+export const TOUR = ["Logo", "G9", "Vert", "PC", "Quest", "Lego"];
+
 // Things you can click in the room. Their boxes come from the Blender export
 // (manifest.hotspots); this holds what happens and what the card says.
 // view: direction (three.js space) the camera looks at the object from.

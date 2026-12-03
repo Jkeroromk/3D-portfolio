@@ -94,4 +94,6 @@ function App() {
   );
 }
 
-root.render(<App />);
+// index.html already decided whether this browser can run the 3D room; if not,
+// it shows the plain-HTML room instead and nothing 3D is loaded.
+if (!document.documentElement.classList.contains("no-webgl")) root.render(<App />);

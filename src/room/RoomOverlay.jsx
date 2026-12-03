@@ -1,6 +1,7 @@
 import { useProgress } from "@react-three/drei";
 import { useEffect, useRef, useState } from "react";
-import { CREDITS, HOTSPOTS } from "./roomConfig.js";
+import { CREDITS, HOTSPOTS, TOUR } from "./roomConfig.js";
+import { MOBILE } from "./device.js";
 import { next as nextTrack, startOnEnter, toggle as toggleMusic, trackInfo, useBgm } from "./bgm.js";
 import { getRoomState, setRoomState, useRoomState } from "./roomStore.js";
 import { live, PRESETS, PRESET_ORDER } from "./lighting.js";
@@ -167,8 +168,64 @@ function HoverLabel() {
   );
 }
 
+/* ---------- guided tour ---------- */
+
+const TOUR_DWELL = 7000; // ms on each stop after the camera arrives (+ the 1.3 s flight)
+
+// focus a hotspot the same way a click does (phones load its detail first)
+function goTo(key) {
+  const cfg = HOTSPOTS[key];
+  return MOBILE && cfg.groups ? { pending: key } : { focus: key };
+}
+
+export function startTour() {
+  const st = getRoomState();
+  if (!st.started || st.pending) return;
+  setRoomState({ tour: { i: 0 }, tourHold: false, hover: null, ...goTo(TOUR[0]) });
+}
+
+function nextStop() {
+  const { tour } = getRoomState();
+  if (!tour) return;
+  const i = tour.i + 1;
+  if (i < TOUR.length) setRoomState({ tour: { i }, tourHold: false, ...goTo(TOUR[i]) });
+  else endTour(true);
+}
+
+function endTour(finished) {
+  setRoomState({ tour: null, tourHold: false, focus: null, pending: null });
+  if (finished) setRoomState({ toast: { text: "Click the MacBook on the desk to enter my website", t: Date.now() } });
+}
+
+function TourController() {
+  const { tour, focus, pending, tourHold } = useRoomState();
+  // advance after the dwell time, once the camera is at the current stop
+  useEffect(() => {
+    if (!tour || tourHold || focus !== TOUR[tour.i]) return;
+    const id = setTimeout(nextStop, TOUR_DWELL + 1300);
+    return () => clearTimeout(id);
+  }, [tour, focus, tourHold]);
+  // Back, Escape or anything else that closes the card ends the tour
+  useEffect(() => {
+    if (tour && !focus && !pending) setRoomState({ tour: null, tourHold: false });
+  }, [tour, focus, pending]);
+  return null;
+}
+
+function Toast() {
+  const { toast } = useRoomState();
+  const [shown, setShown] = useState(null);
+  useEffect(() => {
+    if (!toast) return;
+    setShown(toast);
+    const id = setTimeout(() => setShown(null), 5200);
+    return () => clearTimeout(id);
+  }, [toast]);
+  return <div className={`room-note ${shown ? "room-note--on" : ""}`}>{shown?.text}</div>;
+}
+
 function FocusCard() {
-  const { focus } = useRoomState();
+  const { focus, tour, tourHold: hold } = useRoomState();
   const cfg = focus ? HOTSPOTS[focus] : null;
   const [shown, setShown] = useState(null);
   // keep the last card's content while it fades out
@@ -179,8 +236,14 @@ function FocusCard() {
   // the new text renders right away (the camera measures the bar), the old
   // text stays while it fades out
   const content = open ? cfg : shown;
+  const onTour = !!tour;
   return (
-    <div className={`room-card ${open ? "room-card--open" : ""}`} aria-hidden={!open}>
+    <div
+      className={`room-card ${open ? "room-card--open" : ""} ${onTour ? "room-card--tour" : ""}`}
+      aria-hidden={!open}
+      onPointerEnter={() => onTour && setRoomState({ tourHold: true })}
+      onPointerLeave={() => onTour && setRoomState({ tourHold: false })}
+    >
       {content && (
         <>
           <h2>{content.title}</h2>
@@ -191,10 +254,27 @@ function FocusCard() {
                 {content.link.text} ↗
               </a>
             )}
-            <button className="room-card__back" onClick={() => setRoomState({ focus: null })}>
-              ← Back
-            </button>
+            {onTour ? (
+              <>
+                <span className="room-card__step">
+                  {tour.i + 1} / {TOUR.length}
+                </span>
+                <button className="room-card__back" onClick={nextStop}>
+                  {tour.i + 1 < TOUR.length ? "Next →" : "Finish"}
+                </button>
+                <button className="room-card__back room-card__back--quiet" onClick={() => endTour(false)}>
+                  End tour
+                </button>
+              </>
+            ) : (
+              <button className="room-card__back" onClick={() => setRoomState({ focus: null })}>
+                ← Back
+              </button>
+            )}
           </div>
+          {onTour && !hold && (
+            <div key={`${tour.i}-${focus}`} className="room-card__timer" style={{ animationDuration: `${TOUR_DWELL + 1300}ms` }} />
+          )}
         </>
       )}
     </div>
@@ -306,6 +386,9 @@ export default function RoomOverlay() {
         <div className="room-hint">Drag to look around · click things to explore</div>
         <StreamDeck />
         <div className="room-corner">
+          <button className="room-tour-link" onClick={startTour}>
+            ▶ Take a tour
+          </button>
           <button className="room-credits-link" onClick={() => setRoomState({ credits: true })}>
             Credits
           </button>
@@ -314,6 +397,8 @@ export default function RoomOverlay() {
       </div>
       <HoverLabel />
       <FocusCard />
+      <TourController />
+      <Toast />
       <Credits />
     </>
   );

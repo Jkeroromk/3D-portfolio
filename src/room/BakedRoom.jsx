@@ -26,6 +26,7 @@ import { MOBILE } from "./device.js";
 import RoomWorld, { REFLECT_LAYER, WATER_Y } from "./RoomWorld.jsx";
 import WaterLife from "./WaterLife.jsx";
 import RoomRenderer from "./RoomRenderer.jsx";
+import HotspotHints from "./HotspotHints.jsx";
 import { renderFlags, REVEAL } from "./renderFlags.js";
 import { getRoomState, setRoomState, useRoomState } from "./roomStore.js";
 import { LAYER_NAMES, live, sampleGradient, setPresetTarget, stepLighting } from "./lighting.js";
@@ -730,6 +731,7 @@ function Room({ manifest, onHotspot }) {
           }}
         />
       ))}
+      <HotspotHints hotspots={room.hotspots} offset={room.offset} />
     </group>
   );
 }

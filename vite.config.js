@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { transformWithEsbuild } from 'vite'
 import restart from 'vite-plugin-restart'
+import { staticRoomHtml } from './staticRoom.js'
 
 export default {
     root: 'src/',
@@ -12,6 +13,16 @@ export default {
 
         // React support
         react(),
+
+        // the plain-HTML version of the room (picture + list), built from the
+        // same hotspot list as the 3D room
+        {
+            name: 'static-room',
+            transformIndexHtml(html)
+            {
+                return html.replace('<!--static-room-->', staticRoomHtml())
+            },
+        },
 
         // .js file support as if it was JSX
         {
