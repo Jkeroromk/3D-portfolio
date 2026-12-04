@@ -152,6 +152,12 @@ export default function RoomRenderer() {
     log("[pace] start", JSON.stringify({ css: `${size.width}x${size.height}`, dpr: p.dpr }));
   }, [size.width, size.height]);
 
+  const scene = useThree((s) => s.scene);
+  // ?perf: the scene and reveal height in the console, for debugging
+  useEffect(() => {
+    if (LOG) window.__room = { scene, REVEAL, live, renderFlags };
+  }, [scene]);
+
   useEffect(() => {
     renderFlags.paced = true;
     return () => {
