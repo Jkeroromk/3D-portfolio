@@ -128,6 +128,7 @@ const waterFragment = /* glsl */ `
   uniform sampler2D uScene;      // what was drawn before the water
   uniform sampler2D uSceneDepth;
   uniform float uHasScene;
+  uniform float uReveal;         // print-out height: the submerged walls grow with it
   uniform mat4 uProj;
   uniform mat4 uProjInv;
   uniform mat4 uViewInv;
@@ -255,7 +256,8 @@ const waterFragment = /* glsl */ `
       vec2 tf = max(t0, t1);
       float enter = max(tn.x, tn.y);
       float leave = min(tf.x, tf.y);
-      if (enter > 0.0 && enter < leave && enter < s) {
+      // (only the part the print has reached)
+      if (enter > 0.0 && enter < leave && enter < s && p.y + r.y * enter < uReveal) {
         s = enter;
         wall = true;
       }
@@ -414,6 +416,7 @@ export default function RoomWorld() {
           uScene: SCENE_UNDER.color,
           uSceneDepth: SCENE_UNDER.depth,
           uHasScene: SCENE_UNDER.on,
+          uReveal: REVEAL,
           uProj: { value: new Matrix4() },
           uProjInv: { value: new Matrix4() },
           uViewInv: { value: new Matrix4() },
