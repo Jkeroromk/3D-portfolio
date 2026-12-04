@@ -130,7 +130,9 @@ const vertex = /* glsl */ `
 // First appearance: a scan line sweeps up from the floor and "prints" the
 // room. Every room material shares these two uniforms.
 const REVEAL_EDGE = { value: new Vector3() }; // scan-line colour (preset accent)
-const REVEAL_FROM = WATER_Y - 0.05; // start at the waterline so the plinth prints too
+// start below the terrace's footing (about 0.9 m under the surface): the water
+// is clear, so the foundation prints up through it and nothing shows early
+const REVEAL_FROM = WATER_Y - 0.95;
 const REVEAL_TO = FLOOR_Y + 2.9;
 const REVEAL_TIME = 2.6;
 const revealChunk = /* glsl */ `

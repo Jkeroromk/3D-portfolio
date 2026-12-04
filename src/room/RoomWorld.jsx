@@ -293,6 +293,10 @@ const waterFragment = /* glsl */ `
         hit = (uViewInv * vec4(g.xyz, 1.0)).xyz;
         // only things under the surface, and not something far in front of the ray
         if (hit.y > ${WATER_Y.toFixed(3)} - 0.005 || behind > 0.7) return false;
+        // inside the solid terrace there are only its hidden inner faces
+        // (seen while it prints): show the sand there instead
+        vec2 inT = abs(hit.xz - uTerrace.xy) - uTerrace.zw;
+        if (max(inT.x, inT.y) < -0.05) return false;
         col = texture2D(uScene, uv).rgb;
         return true;
       }
