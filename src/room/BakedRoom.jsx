@@ -15,6 +15,7 @@ import {
   Quaternion,
   Ray,
   ShaderMaterial,
+  NoColorSpace,
   SRGBColorSpace,
   Spherical,
   TextureLoader,
@@ -66,14 +67,17 @@ const pick = (full, mobile) => (MOBILE && mobile) || full;
 const bitmapLoader = new ImageBitmapLoader(lateManager);
 bitmapLoader.setOptions({ imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" });
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-function loadBitmapTexture(url, anisotropy) {
+function loadBitmapTexture(url, anisotropy, raw = false) {
   return new Promise((res) =>
     bitmapLoader.load(
       ROOM_BASE + url,
       (bmp) => {
         const t = new Texture(bmp);
         t.needsUpdate = true;
-        res(prepTexture(t, anisotropy));
+        prepTexture(t, anisotropy);
+        // log-encoded light data: read the bytes as they are
+        if (raw) t.colorSpace = NoColorSpace;
+        res(t);
       },
       undefined,
       () => res(null)
@@ -194,19 +198,26 @@ const bakedFragment = /* glsl */ `
   uniform float uExposure;
   uniform float uContrast;
   uniform vec3 uCol[6];
+  // 0: light stored as sRGB-encoded linear values; otherwise log2(1 + A) of a
+  // log curve, x = log2(1 + A * v) / log2(1 + A), even precision from the
+  // darkest corner to the brightest lamp
+  uniform float uEnc;
   varying vec2 vUv;
   ${revealChunk}
   ${agx}
+  vec3 dec(vec3 x) {
+    return uEnc > 0.0 ? (exp2(x * uEnc) - 1.0) / (exp2(uEnc) - 1.0) : x;
+  }
   void main() {
     vec3 day = texture2D(uDay, vUv).rgb * uDayGain;
     vec3 col = day;
     if (uNight > 0.001) {
       vec3 albedo = texture2D(uAlbedo, vUv).rgb;
-      vec3 la = texture2D(uLA, vUv).rgb;
-      vec3 lb = texture2D(uLB, vUv).rgb;
+      vec3 la = dec(texture2D(uLA, vUv).rgb);
+      vec3 lb = dec(texture2D(uLB, vUv).rgb);
       vec3 light = uCol[0] * la.r + uCol[1] * la.g + uCol[2] * la.b
                  + uCol[3] * lb.r + uCol[4] * lb.g + uCol[5] * lb.b;
-      vec3 hdr = texture2D(uBase, vUv).rgb * uBaseK + albedo * light;
+      vec3 hdr = dec(texture2D(uBase, vUv).rgb) * uBaseK + albedo * light;
       col = mix(day, agx(hdr * uExposure), uNight);
     }
     gl_FragColor = vec4(revealed(col), uOpacity);
@@ -245,6 +256,7 @@ function bakedMaterial(day, blank) {
     uExposure: { value: EXPOSURE },
     uContrast: { value: CONTRAST },
     uCol: { value: LAYER_NAMES.map(() => new Vector3()) },
+    uEnc: { value: 0 },
   };
   u.uLA = { value: blank };
   u.uLB = { value: blank };
@@ -559,12 +571,14 @@ function Room({ manifest, onHotspot }) {
       for (const g of room.baked) {
         const n = g.night;
         const urls = [pick(n.base, n.baseM), pick(n.albedo, n.albedoM), ...(MOBILE && n.layersM ? n.layersM : n.layers)];
-        const tex = await Promise.all(urls.map((u) => loadBitmapTexture(u, 4)));
+        // base and light layers are raw bytes when log-encoded; albedo is always sRGB
+        const tex = await Promise.all(urls.map((u, i) => loadBitmapTexture(u, 4, !!n.enc && i !== 1)));
         const up = [];
         for (const t of tex) up.push(await uploadTexture(gl, t));
         Object.assign(g.lo, { base: up[0], albedo: up[1], la: up[2], lb: up[3] });
         applyTextures(g);
         g.mat.userData.kBase = n.kBase;
+        g.mat.uniforms.uEnc.value = n.enc || 0;
         g.mat.userData.k = n.k;
       }
       room.nightLoaded = true;
@@ -605,7 +619,8 @@ function Room({ manifest, onHotspot }) {
         }
         const hi = {};
         for (const [k, url] of Object.entries(jobs)) {
-          hi[k] = await uploadTexture(gl, await loadBitmapTexture(url, k === "day" ? 8 : 4));
+          const raw = !!(n && n.enc) && (k === "base" || k === "la" || k === "lb");
+          hi[k] = await uploadTexture(gl, await loadBitmapTexture(url, k === "day" ? 8 : 4, raw));
           if (cancelled) {
             Object.values(hi).forEach(disposeTexture);
             return;

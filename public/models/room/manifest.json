@@ -371,11 +371,7 @@
   },
   {
    "meshes": [
-    "Bake_Terrace",
-    "Float_Ring",
-    "Float_Board",
-    "Float_Boat",
-    "Float_Mat"
+    "Bake_Terrace"
    ],
    "day": "bake/Terrace_day.jpg",
    "dayM": "bake/Terrace_day_m.jpg",
@@ -386,20 +382,56 @@
      "night/Terrace_layersA.jpg",
      "night/Terrace_layersB.jpg"
     ],
-    "kBase": 11.302412,
+    "kBase": 71.4375,
     "k": [
-     0.06019,
-     0.03649,
-     1.124513,
-     0.083819,
-     0.150103,
-     0.070385
+     0.047791,
+     0.006817,
+     1.739258,
+     0.096619,
+     0.158691,
+     0.064697
     ],
+    "enc": 12.000352,
     "baseM": "night/Terrace_base_m.jpg",
     "albedoM": "night/Terrace_albedo_m.jpg",
     "layersM": [
      "night/Terrace_layersA_m.jpg",
      "night/Terrace_layersB_m.jpg"
+    ]
+   }
+  },
+  {
+   "meshes": [
+    "Bake_TerraceProps",
+    "Float_Ring",
+    "Float_Board",
+    "Float_Boat",
+    "Float_Mat"
+   ],
+   "day": "bake/TerraceProps_day.jpg",
+   "dayM": "bake/TerraceProps_day_m.jpg",
+   "night": {
+    "base": "night/TerraceProps_base.jpg",
+    "albedo": "night/TerraceProps_albedo.jpg",
+    "layers": [
+     "night/TerraceProps_layersA.jpg",
+     "night/TerraceProps_layersB.jpg"
+    ],
+    "kBase": 71.0625,
+    "k": [
+     0.067932,
+     0.022034,
+     0.417725,
+     0.063293,
+     0.170166,
+     0.079285
+    ],
+    "enc": 12.000352,
+    "baseM": "night/TerraceProps_base_m.jpg",
+    "albedoM": "night/TerraceProps_albedo_m.jpg",
+    "layersM": [
+     "night/TerraceProps_layersA_m.jpg",
+     "night/TerraceProps_layersB_m.jpg"
     ]
    }
   }
