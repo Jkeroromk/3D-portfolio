@@ -64,7 +64,7 @@ export const HOTSPOTS = {
   Doudou: { groups: ["Decor", "Room"], label: "Doudou", title: "Doudou", body: "Our Bichon. Photo coming soon.", view: [0, 0.05, 1] },
 };
 
-// Free models used in the room. All CC BY 4.0 from Sketchfab.
+// Free models used in the room. CC BY 4.0 from Sketchfab unless noted.
 // Source of truth: E:\\3D素材\\授权与出处.txt
 const SF = "https://sketchfab.com/3d-models/";
 export const CREDITS = [
@@ -96,6 +96,13 @@ export const CREDITS = [
       { what: "LEGO Technic 42042 Crawler Crane", author: "PGSimulation", url: SF + "6a0154eb8a7b46c89693c03e1e481cdb" },
       { what: "Oculus Quest 2", author: "NosTeam" },
       { what: "Throw pillows", author: "oyugi" },
+    ],
+  },
+  {
+    group: "On the terrace",
+    items: [
+      { what: "Coconut palm", author: "evolveduk", url: SF + "26e787f2ff2e4c0fb004c3b0210805a3" },
+      { what: "Potted plant", author: "Poly Haven (CC0)", url: "https://polyhaven.com/a/potted_plant_02" },
     ],
   },
   {

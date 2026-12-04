@@ -21,15 +21,24 @@ import { renderFlags } from "./renderFlags.js";
 /*
  * The world around the room: a sky dome that follows the lighting preset
  * (stars at night) and calm water with ripples and a real-time reflection of
- * the plinth, the outer walls and the sky. The reflection only renders the
+ * the terrace, the outer walls and the sky. Looking down, the water is clear:
+ * white sand with moving caustics, shelving away from the terrace, tinted
+ * turquoise in the shallows and deeper blue further out. The reflection only renders the
  * meshes on REFLECT_LAYER, at reduced resolution; phones skip it and reflect
  * the sky colour only.
  */
 
 export const REFLECT_LAYER = 1;
 export const WATER_Y = -1.7; // 0.4 m below the room floor, as in the Blender concept
-// The plinth in world space (centre 0,0) - ripples ring out from its edges
-export const PLINTH_HALF = new Vector2(2.68, 1.61);
+// The terrace the room stands on, in world space: centre (x, z) and half size.
+// The room sets the real numbers from the manifest once it has loaded; these
+// are the same values, so the water looks right from the first frame.
+export const terrace = {
+  rect: new Vector4(0.02, 0.9, 2.97, 2.62),
+  steps: new Vector4(-0.14, 1.86, 3.52, 4.9),
+};
+// half size kept for the ducks' path round the terrace
+export const PLINTH_HALF = new Vector2(2.97, 2.62);
 
 // Ripples anyone can drop into the water (clicks, ducks surfacing, koi
 // splashing): x, z, start time, strength. Oldest one is recycled.
@@ -100,39 +109,48 @@ const waterFragment = /* glsl */ `
   uniform sampler2D uReflect;
   uniform float uHasReflect;
   uniform float uTime;
-  uniform vec3 uWater;
+  uniform float uDay;     // 1 by day, 0 at night
+  uniform vec3 uDeep;     // the preset's water colour (night scatter)
   uniform vec3 uTop;
   uniform vec3 uHorizon;
-  uniform vec3 uGlow;
-  uniform vec2 uPlinth;
+  uniform vec3 uGlow;     // room light spilling out at night
+  uniform vec3 uLed;      // the terrace's LED strip at night
+  uniform vec4 uTerrace;  // centre xz, half size xz of the terrace body
+  uniform vec4 uSteps;    // x0, x1, z0, z1 of the steps going into the water
   uniform vec4 uRipples[${MAX_RIPPLES}];
   varying vec3 vWorld;
   varying vec4 vReflect;
 
+  float rectDist(vec2 p, vec2 c, vec2 h) {
+    vec2 q = abs(p - c) - h;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+  }
+
   // height of the water surface: a few slow swells, small wind ripples and
-  // rings travelling out from the plinth. Returns (height, d/dx, d/dz).
+  // rings travelling out from the terrace. Returns (height, d/dx, d/dz).
   vec3 wave(vec2 p, vec2 dir, float freq, float speed, float amp) {
     float ph = dot(p, dir) * freq + uTime * speed;
     return vec3(sin(ph) * amp, cos(ph) * amp * freq * dir);
   }
   vec3 surface(vec2 p) {
     vec3 h = vec3(0.0);
-    h += wave(p, normalize(vec2(1.0, 0.35)), 0.9, 0.55, 0.030);
-    h += wave(p, normalize(vec2(-0.45, 1.0)), 1.6, 0.85, 0.016);
-    h += wave(p, normalize(vec2(0.8, -0.6)), 3.1, 1.40, 0.007);
-    h += wave(p, normalize(vec2(-1.0, -0.2)), 5.3, 2.10, 0.0035);
-    h += wave(p, normalize(vec2(0.2, 1.0)), 8.7, 2.90, 0.0018);
-    // rings from the plinth edges
-    vec2 q = abs(p) - uPlinth;
+    h += wave(p, normalize(vec2(1.0, 0.35)), 0.9, 0.55, 0.022);
+    h += wave(p, normalize(vec2(-0.45, 1.0)), 1.6, 0.85, 0.012);
+    h += wave(p, normalize(vec2(0.8, -0.6)), 3.1, 1.40, 0.006);
+    h += wave(p, normalize(vec2(-1.0, -0.2)), 5.3, 2.10, 0.003);
+    h += wave(p, normalize(vec2(0.2, 1.0)), 8.7, 2.90, 0.0016);
+    // rings from the terrace edges
+    vec2 rel = p - uTerrace.xy;
+    vec2 q = abs(rel) - uTerrace.zw;
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
     if (dist > 0.0) {
-      vec2 grad = q.x > q.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
-      if (q.x > 0.0 && q.y > 0.0) grad = normalize(max(q, 0.0)) * sign(p);
+      vec2 grad = q.x > q.y ? vec2(sign(rel.x), 0.0) : vec2(0.0, sign(rel.y));
+      if (q.x > 0.0 && q.y > 0.0) grad = normalize(max(q, 0.0)) * sign(rel);
       float k = 9.0;
       float env = exp(-dist * 0.55) * smoothstep(0.0, 0.25, dist);
       float ph = dist * k - uTime * 1.9;
-      h.x += sin(ph) * 0.012 * env;
-      h.yz += grad * cos(ph) * 0.012 * k * env;
+      h.x += sin(ph) * 0.010 * env;
+      h.yz += grad * cos(ph) * 0.010 * k * env;
     }
     // ripples dropped in by clicks, ducks and fish
     for (int i = 0; i < ${MAX_RIPPLES}; i++) {
@@ -151,17 +169,109 @@ const waterFragment = /* glsl */ `
     return h;
   }
 
+  /* ---- the sea floor seen through the water ---- */
+
+  // white sand, shallow by the terrace and shelving away from it
+  float bedDepth(vec2 p) {
+    float d = max(rectDist(p, uTerrace.xy, uTerrace.zw), 0.0);
+    return 0.36 + 0.11 * d + 0.0045 * d * d;
+  }
+  vec2 hash2(vec2 p) {
+    p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+    return fract(sin(p) * 43758.5453);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash2(i).x, b = hash2(i + vec2(1.0, 0.0)).x;
+    float c = hash2(i + vec2(0.0, 1.0)).x, d = hash2(i + vec2(1.0, 1.0)).x;
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+  // distance to the nearest cell edge of a slowly moving cell pattern
+  float cellEdge(vec2 x, float t) {
+    vec2 n = floor(x);
+    vec2 f = fract(x);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = 0.5 + 0.42 * sin(t + 6.2831 * hash2(n + g));
+        float d = length(g + o - f);
+        if (d < d1) {
+          d2 = d1;
+          d1 = d;
+        } else if (d < d2) {
+          d2 = d;
+        }
+      }
+    }
+    return d2 - d1;
+  }
+  // sunlight focused by the waves into thin bright lines on the sand
+  float caustics(vec2 p) {
+    vec2 w = vec2(noise(p * 0.9 + uTime * 0.12), noise(p * 0.9 - uTime * 0.1 + 7.3)) * 0.8;
+    float e = min(cellEdge(p * 0.6 + w, uTime * 0.6), cellEdge(p * 0.85 + vec2(3.7, 1.3) - w, uTime * 0.75 + 2.0));
+    return smoothstep(0.11, 0.0, e) * (0.55 + 0.45 * noise(p * 0.5 + 3.1));
+  }
+  vec3 sand(vec2 p) {
+    float n = noise(p * 0.35) * 0.6 + noise(p * 1.7) * 0.4;
+    float ripple = 0.5 + 0.5 * sin(dot(p, vec2(0.6, 1.9)) * 2.6 + noise(p * 0.8) * 5.0);
+    return mix(vec3(0.84, 0.82, 0.74), vec3(0.97, 0.95, 0.88), n) * (0.95 + 0.05 * ripple);
+  }
+
+  // where the view ray, bent by the surface, meets the sand or the terrace's
+  // submerged sides. Returns the lit colour there; s = path length in water.
+  vec3 underwater(vec3 p, vec3 r, out float s, out float depth) {
+    float down = max(-r.y, 0.12);
+    // march to the sloping bed (two refinements are plenty)
+    s = bedDepth(p.xz) / down;
+    s = bedDepth(p.xz + r.xz * s) / down;
+    s = bedDepth(p.xz + r.xz * s) / down;
+    vec3 col;
+    bool wall = false;
+    // the terrace body and the steps reach down to the bed
+    for (int k = 0; k < 2; k++) {
+      vec2 lo = k == 0 ? uTerrace.xy - uTerrace.zw : uSteps.xz;
+      vec2 hi = k == 0 ? uTerrace.xy + uTerrace.zw : uSteps.yw;
+      vec2 inv = 1.0 / (r.xz + vec2(1e-5));
+      vec2 t0 = (lo - p.xz) * inv;
+      vec2 t1 = (hi - p.xz) * inv;
+      vec2 tn = min(t0, t1);
+      vec2 tf = max(t0, t1);
+      float enter = max(tn.x, tn.y);
+      float leave = min(tf.x, tf.y);
+      if (enter > 0.0 && enter < leave && enter < s) {
+        s = enter;
+        wall = true;
+      }
+    }
+    vec3 hit = p + r * s;
+    depth = -r.y * s;
+    float d = max(rectDist(hit.xz, uTerrace.xy, uTerrace.zw), 0.0);
+    vec3 base = wall ? vec3(0.80, 0.77, 0.70) : sand(hit.xz);
+    // daylight, with caustics; at night the LED strip washes the nearby sand
+    float c = wall ? 0.35 * caustics(hit.xz + hit.y * 1.3) : caustics(hit.xz);
+    vec3 sun = vec3(1.0, 0.98, 0.92) * (0.85 + 0.55 * c * exp(-depth * 0.3));
+    vec3 moon = vec3(0.04, 0.055, 0.09);
+    vec3 led = uLed * (wall ? exp(-depth * 3.5) * 1.2 : exp(-d * 3.0) * 0.35);
+    vec3 glow = uGlow * exp(-d * 1.1) * 0.6;
+    col = base * (sun * uDay + (moon + led + glow) * (1.0 - uDay));
+    return col;
+  }
+
   void main() {
     vec3 s = surface(vWorld.xz);
     vec3 n = normalize(vec3(-s.y, 1.0, -s.z));
     vec3 v = normalize(cameraPosition - vWorld);
-    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    float cosv = max(dot(n, v), 0.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
 
-    // sky seen in the water
+    // sky (and the room) seen in the water
     vec3 r = reflect(-v, n);
     float t = clamp(r.y * 1.4 + 0.05, 0.0, 1.0);
     vec3 sky = mix(uHorizon, uTop, pow(t, 0.55));
-
     vec3 refl = sky;
     if (uHasReflect > 0.5) {
       vec2 uv = vReflect.xy / vReflect.w + n.xz * 0.045;
@@ -169,14 +279,28 @@ const waterFragment = /* glsl */ `
       refl = mix(sky, rc.rgb, rc.a);
     }
 
-    float dist = length(vWorld.xz);
-    vec3 col = mix(uWater, refl, clamp(0.35 + fres * 0.9, 0.0, 1.0));
-    // the room's lights spill onto the water close to the plinth
-    vec2 q = abs(vWorld.xz) - uPlinth;
-    float pd = length(max(q, 0.0));
-    col += uGlow * exp(-pd * 1.6) * 0.5;
+    // looking down through clear water: the bed, tinted by the water on the way
+    vec3 rd = refract(-v, n, 1.0 / 1.33);
+    float path;
+    float depth;
+    vec3 bed = underwater(vWorld, rd, path, depth);
+    float L = path + depth; // light goes down to the bed and back up to the eye
+    vec3 sigma = mix(vec3(0.9, 0.5, 0.35), vec3(0.30, 0.07, 0.055), uDay);
+    vec3 T = exp(-sigma * L);
+    vec3 scatter = mix(uDeep * 0.8, vec3(0.03, 0.30, 0.40), uDay);
+    vec3 under = bed * T + scatter * (1.0 - T);
+
+    vec3 col = mix(under, refl, fres);
+    // the sun's glint on the waves
+    vec3 sunDir = normalize(vec3(-0.45, 0.62, 0.64));
+    col += vec3(1.0, 0.95, 0.85) * pow(max(dot(r, sunDir), 0.0), 420.0) * 2.2 * uDay;
+    // the room's lights spill onto the water close to the terrace
+    float pd = max(rectDist(vWorld.xz, uTerrace.xy, uTerrace.zw), 0.0);
+    col += uGlow * exp(-pd * 1.6) * 0.35;
+    col += uLed * exp(-pd * 4.0) * 0.08;
     // haze into the horizon
-    col = mix(col, uHorizon, smoothstep(10.0, 48.0, dist));
+    float dist = length(vWorld.xz - uTerrace.xy);
+    col = mix(col, uHorizon, smoothstep(12.0, 50.0, dist));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -220,11 +344,14 @@ export default function RoomWorld() {
           uHasReflect: { value: reflect ? 1 : 0 },
           uTexMat: { value: reflect ? reflect.texMat : new Matrix4() },
           uTime: { value: 0 },
-          uWater: { value: new Color() },
+          uDay: { value: 1 },
+          uDeep: { value: new Color() },
           uTop: { value: new Color() },
           uHorizon: { value: new Color() },
           uGlow: { value: new Vector3() },
-          uPlinth: { value: PLINTH_HALF.clone() },
+          uLed: { value: new Vector3() },
+          uTerrace: { value: terrace.rect },
+          uSteps: { value: terrace.steps },
           uRipples: { value: ripples },
         },
         vertexShader: waterVertex,
@@ -280,7 +407,10 @@ export default function RoomWorld() {
 
     const u = waterMat.uniforms;
     u.uTime.value = time;
-    u.uWater.value.copy(live.water);
+    u.uDay.value = 1 - night;
+    u.uDeep.value.copy(live.water);
+    // the LED strip under the terrace edge: warm white, on at night
+    u.uLed.value.set(1.0, 0.62, 0.3).multiplyScalar(night * I.base * 0.9);
     u.uTop.value.copy(live.skyTop);
     u.uHorizon.value.copy(live.skyHorizon);
     const L = live.layers;

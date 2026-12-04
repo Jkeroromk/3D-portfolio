@@ -16,13 +16,13 @@ import {
 } from "three";
 import { live } from "./lighting.js";
 import { getRoomState, useRoomState } from "./roomStore.js";
-import { addRipple, PLINTH_HALF, REFLECT_LAYER, WATER_Y } from "./RoomWorld.jsx";
+import { addRipple, REFLECT_LAYER, terrace, WATER_Y } from "./RoomWorld.jsx";
 import { ROOM_BASE } from "./roomConfig.js";
 import { renderFlags } from "./renderFlags.js";
 
 /*
  * Life on the water:
- *  - rubber ducks drifting round the plinth; now and then one dives and pops
+ *  - rubber ducks drifting round the terrace; now and then one dives and pops
  *    up somewhere else. Click one: squeak, spin, heart. Find all 5 for a parade.
  *  - at night: fireflies and the odd koi jump.
  * Models: "Yellow rubber duck" by sanch_aozz, "Koi Fish" by 7plus (Sketchfab, CC BY 4.0).
@@ -52,17 +52,21 @@ const DUCK_HEIGHT = 0.36; // toy-sized next to the room, big enough to spot
 const DUCK_YAW = 0;
 const rand = (a, b) => a + Math.random() * (b - a);
 
-// A point on the water at angle a, r metres out from the plinth's edge. The
-// path is a squarish superellipse hugging the rectangular plinth, so nothing
-// cuts through its corners.
+// A point on the water at angle a, r metres out from the terrace's edge. The
+// path is a squarish superellipse hugging the rectangular terrace, so nothing
+// cuts through its corners (the steps stick out at the front: keep r > 1.4
+// there or the ducks swim through them).
 function ringPoint(a, r, out = new Vector3()) {
-  const A = PLINTH_HALF.x + r;
-  const B = PLINTH_HALF.y + r;
+  const T = terrace.rect;
+  const s0 = Math.sin(a);
+  const extra = s0 > 0.55 ? 1.45 * Math.min(1, (s0 - 0.55) / 0.25) : 0; // round the steps
+  const A = T.z + r;
+  const B = T.w + r + extra;
   const c = Math.cos(a);
   const s = Math.sin(a);
   const n = 6;
   const k = 1 / Math.pow(Math.pow(Math.abs(c) / A, n) + Math.pow(Math.abs(s) / B, n), 1 / n);
-  return out.set(c * k, WATER_Y, s * k);
+  return out.set(T.x + c * k, WATER_Y, T.y + s * k);
 }
 const _a = new Vector3();
 const _b = new Vector3();

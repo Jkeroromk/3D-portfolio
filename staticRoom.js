@@ -26,7 +26,7 @@ export function staticRoomHtml() {
     .join("");
   return `<section id="static-room" class="static-room" aria-label="My room, as a list">
       <img class="static-room__img" src="/room-still.jpg" width="1600" height="1000"
-        alt="Jkeroro's room at night, rendered in 3D: a sofa with plush toys, a desk with a curved Samsung G9 monitor, a white PC build, a keyboard and Nanoleaf lights." />
+        alt="Jkeroro's room, rendered in 3D on a stone terrace in a clear turquoise sea: a sofa with plush toys, a desk with a curved Samsung G9 monitor, a white PC build and Nanoleaf lights, with a palm tree and two sun loungers outside." />
       <div class="static-room__body">
         <p class="static-room__eyebrow">Jkeroro</p>
         <h1>Welcome to my room</h1>

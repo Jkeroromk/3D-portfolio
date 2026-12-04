@@ -23,7 +23,7 @@ import {
 } from "three";
 import { HOTSPOTS, ROOM_BASE } from "./roomConfig.js";
 import { MOBILE } from "./device.js";
-import RoomWorld, { REFLECT_LAYER, WATER_Y } from "./RoomWorld.jsx";
+import RoomWorld, { addRipple, REFLECT_LAYER, terrace, WATER_Y } from "./RoomWorld.jsx";
 import WaterLife from "./WaterLife.jsx";
 import RoomRenderer from "./RoomRenderer.jsx";
 import HotspotHints from "./HotspotHints.jsx";
@@ -293,6 +293,8 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 function Room({ manifest, onHotspot }) {
   const { gl, scene: rootScene, camera } = useThree();
   const { scene } = useGLTF(ROOM_BASE + manifest.glb, true);
+  // the terrace the room stands on and its plants come as their own files
+  const extras = useGLTF((manifest.extras || []).map((f) => ROOM_BASE + f), true);
   const dayTextures = useLoader(
     TextureLoader,
     manifest.bakes.map((b) => ROOM_BASE + pick(b.day, b.dayM))
@@ -302,6 +304,13 @@ function Room({ manifest, onHotspot }) {
 
   const room = useMemo(() => {
     if (scene.userData.room) return scene.userData.room;
+    // merge the extra files into the room scene, so they're one model
+    extras.forEach((g) => [...g.scene.children].forEach((c) => scene.add(c)));
+    if (manifest.terrace) {
+      // the old stone plinth is replaced by the terrace
+      const old = scene.getObjectByName("Bake_Plinth");
+      if (old) old.parent.remove(old);
+    }
     const blank = prepTexture(new TextureLoader(lateManager).load(ROOM_BASE + "black.png"));
     const baked = [];
     const glows = [];
@@ -421,22 +430,58 @@ function Room({ manifest, onHotspot }) {
         };
       });
 
-    // Only the room shell and the plinth show in the water (the reflection is
-    // seen from below the floor, so the furniture never appears in it)
-    ["Bake_Room", "Bake_Plinth"].forEach((n) => {
-      const o = scene.getObjectByName(n);
-      if (o) o.layers.enable(REFLECT_LAYER);
-    });
+    // Only the room shell and what is outside it show in the water (the
+    // reflection is seen from below the floor, so the furniture never appears)
+    const outside = (o) => /^(Bake_Plinth|Bake_Terrace|Float_|Plant_)/.test(o.name);
+    scene.getObjectByName("Bake_Room")?.layers.enable(REFLECT_LAYER);
+    scene.traverse((o) => o.isMesh && outside(o) && o.layers.enable(REFLECT_LAYER));
 
-    // Centre the room on the origin with the floor at FLOOR_Y (the plinth
-    // under the floor is left out so the framing stays the same)
-    const plinth = scene.getObjectByName("Bake_Plinth");
-    const plinthParent = plinth && plinth.parent;
-    if (plinth) plinthParent.remove(plinth);
+    // Centre the room on the origin with the floor at FLOOR_Y (the terrace
+    // under and around it is left out so the framing stays the same)
+    const aside = scene.children.filter(outside);
+    aside.forEach((o) => scene.remove(o));
     const bb = new Box3().setFromObject(scene);
-    if (plinth) plinthParent.add(plinth);
+    aside.forEach((o) => scene.add(o));
     const c = bb.getCenter(new Vector3());
     const offset = new Vector3(-c.x, FLOOR_Y - bb.min.y, -c.z);
+
+    // the terrace's footprint, for the water (sea floor, ripples) and the ducks
+    if (manifest.terrace) {
+      const [x0, x1, z0, z1] = manifest.terrace.body;
+      terrace.rect.set((x0 + x1) / 2 + offset.x, (z0 + z1) / 2 + offset.z, (x1 - x0) / 2, (z1 - z0) / 2);
+      const st = manifest.terrace.steps;
+      if (st) terrace.steps.set(st[0] + offset.x, st[1] + offset.x, st[2] + offset.z, st[3] + offset.z);
+    }
+
+    // plants: leaves are cut-outs lit by the prop lights, kept out of the depth pre-pass
+    const plants = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.name.startsWith("Plant_")) return;
+      const m = o.material;
+      m.alphaTest = 0.5;
+      m.transparent = false;
+      m.side = DoubleSide;
+      m.roughness = 0.85;
+      m.metalness = 0;
+      renderFlags.hideInPrepass.set(o, () => true);
+      plants.push({ mesh: o });
+    });
+
+    // things floating in the water bob on the swell, each about its own centre
+    const floats = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.name.startsWith("Float_")) return;
+      floats.push(o);
+    });
+    const bobbers = floats.map((o, i) => {
+      const box = new Box3().setFromObject(o);
+      const pivot = new Group();
+      pivot.position.copy(box.getCenter(new Vector3()));
+      scene.add(pivot);
+      scene.updateMatrixWorld(true);
+      pivot.attach(o);
+      return { pivot, rest: pivot.position.clone(), phase: i * 1.7 + 0.4, big: o.name === "Float_Boat" };
+    });
 
     // transparent bits stay out of the depth pre-pass
     nightOnly.forEach((n) => renderFlags.hideInPrepass.set(n.mesh, () => true));
@@ -446,8 +491,11 @@ function Room({ manifest, onHotspot }) {
     const lowY = (mesh) => new Box3().setFromObject(mesh).min.y + offset.y;
     lit.forEach((l) => (l.minY = lowY(l.mesh)));
     nightOnly.forEach((n) => (n.minY = lowY(n.mesh)));
+    plants.forEach((p) => (p.minY = lowY(p.mesh)));
 
     const r = {
+      plants,
+      bobbers,
       baked,
       glows,
       lit,
@@ -464,7 +512,7 @@ function Room({ manifest, onHotspot }) {
     };
     scene.userData.room = r;
     return r;
-  }, [scene, manifest, dayTextures]);
+  }, [scene, manifest, dayTextures, extras]);
 
   // share hotspot positions (in world space) with the camera controller
   useEffect(() => {
@@ -689,6 +737,24 @@ function Room({ manifest, onHotspot }) {
     });
 
     room.fans.forEach((f) => f.pivot.rotateOnAxis(f.axis, f.speed * dt));
+
+    // plants are lit by the prop lights; at night they sit mostly in the dark
+    room.plants.forEach((p) => {
+      p.mesh.visible = REVEAL.value > p.minY;
+      p.mesh.material.color.setScalar((1 - 0.6 * night) * Math.max(I.day, I.base));
+    });
+
+    // floats ride the swell: a slow heave, a little roll and pitch
+    {
+      const t = state.clock.elapsedTime;
+      room.bobbers.forEach((b) => {
+        const k = b.big ? 0.6 : 1;
+        b.pivot.position.y = b.rest.y + Math.sin(t * 1.1 + b.phase) * 0.018 * k;
+        b.pivot.rotation.set(Math.sin(t * 0.9 + b.phase) * 0.035 * k, Math.sin(t * 0.23 + b.phase) * 0.05, Math.sin(t * 1.3 + b.phase * 1.3) * 0.03 * k);
+        // now and then a float makes a small ring
+        if (Math.sin(t * 0.37 + b.phase * 3.1) > 0.9995) addRipple(b.pivot.position.x + room.offset.x, b.pivot.position.z + room.offset.z, 0.35);
+      });
+    }
 
     if (room.chair) {
       const c = room.chair;
