@@ -68,6 +68,25 @@ function ringPoint(a, r, out = new Vector3()) {
   const k = 1 / Math.pow(Math.pow(Math.abs(c) / A, n) + Math.pow(Math.abs(s) / B, n), 1 / n);
   return out.set(T.x + c * k, WATER_Y, T.y + s * k);
 }
+
+// Ducks swim round the floats (ring, board, mattress, boat) and the steps
+// instead of through them: push the point out of each one's circle.
+const CLEAR = 0.22; // a duck's half width plus a little water
+function keepClear(p) {
+  for (const f of terrace.floats) {
+    const dx = p.x - f.x;
+    const dz = p.z - f.z;
+    const d = Math.hypot(dx, dz) || 1e-4;
+    const need = f.r + CLEAR;
+    if (d < need) {
+      p.x = f.x + (dx / d) * need;
+      p.z = f.z + (dz / d) * need;
+    }
+  }
+  const S = terrace.steps; // x0, x1, z0, z1
+  if (p.x > S.x - CLEAR && p.x < S.y + CLEAR && p.z < S.w + CLEAR && p.z > S.z) p.z = S.w + CLEAR;
+  return p;
+}
 const _a = new Vector3();
 const _b = new Vector3();
 // direction of travel along that path (x, z), for facing
@@ -166,7 +185,15 @@ function Ducks() {
     if (pr.start) {
       pr.start = false;
       pr.until = t + 14;
-      ducks.forEach((d) => d.state !== "float" && (d.state = "rising"));
+      pr.t0 = t;
+      pr.a0 = ducks[0].angle;
+      ducks.forEach((d, n) => {
+        if (d.state !== "float") d.state = "rising";
+        // the angles keep growing as ducks circle; bring each within half a
+        // turn of its place in the line, or it would spin round to catch up
+        const target = pr.a0 - n * 0.32;
+        d.angle += Math.PI * 2 * Math.round((target - d.angle) / (Math.PI * 2));
+      });
       toast("You found all 5 ducks 🦆  Parade time!");
     }
     const inParade = pr.until > t;
@@ -198,7 +225,7 @@ function Ducks() {
       let dir = Math.sign(d.speed) || 1;
       if (inParade) {
         // all five in a row, swimming round the room
-        const target = t * 0.22 - n * 0.32;
+        const target = pr.a0 + (t - pr.t0) * 0.22 - n * 0.32;
         d.angle += (target - d.angle) * Math.min(1, dt * 1.5);
         d.radius += (0.7 - d.radius) * Math.min(1, dt);
         dir = 1;
@@ -206,6 +233,7 @@ function Ducks() {
         d.angle += d.speed * dt;
       }
       ringPoint(d.angle, d.radius, p);
+      keepClear(p);
       // direction of travel along the ring
       const [dx, dz] = ringTangent(d.angle, d.radius, dir);
       d.spin = Math.max(0, d.spin - dt * 9);

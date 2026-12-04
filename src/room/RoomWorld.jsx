@@ -36,6 +36,7 @@ export const WATER_Y = -1.7; // 0.4 m below the room floor, as in the Blender co
 export const terrace = {
   rect: new Vector4(0.02, 0.9, 2.97, 2.62),
   steps: new Vector4(-0.14, 1.86, 3.52, 4.9),
+  floats: [], // { x, z, r } of things floating on the water, world space
 };
 // half size kept for the ducks' path round the terrace
 export const PLINTH_HALF = new Vector2(2.97, 2.62);

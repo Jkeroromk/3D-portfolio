@@ -480,7 +480,7 @@ function Room({ manifest, onHotspot }) {
       scene.add(pivot);
       scene.updateMatrixWorld(true);
       pivot.attach(o);
-      return { pivot, rest: pivot.position.clone(), phase: i * 1.7 + 0.4, big: o.name === "Float_Boat" };
+      return { pivot, rest: pivot.position.clone(), phase: i * 1.7 + 0.4, big: o.name === "Float_Boat", box };
     });
 
     // transparent bits stay out of the depth pre-pass
@@ -492,6 +492,11 @@ function Room({ manifest, onHotspot }) {
     lit.forEach((l) => (l.minY = lowY(l.mesh)));
     nightOnly.forEach((n) => (n.minY = lowY(n.mesh)));
     plants.forEach((p) => (p.minY = lowY(p.mesh)));
+    // where the floats are, so the ducks can swim round them
+    terrace.floats = bobbers.map((b) => {
+      const s = b.box.getSize(new Vector3());
+      return { x: b.rest.x + offset.x, z: b.rest.z + offset.z, r: Math.hypot(s.x, s.z) / 2 };
+    });
 
     const r = {
       plants,
