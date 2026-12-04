@@ -262,14 +262,17 @@ const waterFragment = /* glsl */ `
     }
     vec3 hit = p + r * s;
     depth = -r.y * s;
-    float d = max(rectDist(hit.xz, uTerrace.xy, uTerrace.zw), 0.0);
+    float sd = rectDist(hit.xz, uTerrace.xy, uTerrace.zw);
+    float d = max(sd, 0.0);
+    // under the terrace itself (only ever seen while it prints) no light reaches
+    float lit = smoothstep(-0.06, 0.02, sd);
     vec3 base = wall ? vec3(0.80, 0.77, 0.70) : sand(hit.xz);
     // daylight, with caustics; at night the LED strip washes the nearby sand
     float c = wall ? 0.35 * caustics(hit.xz + hit.y * 1.3) : caustics(hit.xz);
     vec3 sun = vec3(1.0, 0.98, 0.92) * (0.85 + 0.32 * c * exp(-depth * 0.35));
     vec3 moon = vec3(0.04, 0.055, 0.09);
-    vec3 led = uLed * (wall ? exp(-depth * 3.5) * 1.2 : exp(-d * 3.0) * 0.35);
-    vec3 glow = uGlow * exp(-d * 1.1) * 0.6;
+    vec3 led = uLed * (wall ? exp(-depth * 3.5) * 1.2 : exp(-d * 3.0) * 0.35 * lit);
+    vec3 glow = uGlow * exp(-d * 1.1) * 0.6 * lit;
     col = base * (sun * uDay + (moon + led + glow) * (1.0 - uDay));
     return col;
   }
@@ -348,9 +351,11 @@ const waterFragment = /* glsl */ `
     vec3 sunDir = normalize(vec3(-0.45, 0.62, 0.64));
     col += vec3(1.0, 0.95, 0.85) * pow(max(dot(r, sunDir), 0.0), 420.0) * 2.2 * uDay;
     // the room's lights spill onto the water close to the terrace
-    float pd = max(rectDist(vWorld.xz, uTerrace.xy, uTerrace.zw), 0.0);
-    col += uGlow * exp(-pd * 1.6) * 0.35;
-    col += uLed * exp(-pd * 4.0) * 0.08;
+    float psd = rectDist(vWorld.xz, uTerrace.xy, uTerrace.zw);
+    float pd = max(psd, 0.0);
+    float pout = smoothstep(-0.06, 0.02, psd); // none inside the terrace's footprint
+    col += uGlow * exp(-pd * 1.6) * 0.35 * pout;
+    col += uLed * exp(-pd * 4.0) * 0.08 * pout;
     // haze into the horizon
     float dist = length(vWorld.xz - uTerrace.xy);
     col = mix(col, uHorizon, smoothstep(12.0, 50.0, dist));
