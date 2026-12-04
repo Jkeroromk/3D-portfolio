@@ -11,14 +11,14 @@
      "night/Room_layersA.jpg",
      "night/Room_layersB.jpg"
     ],
-    "kBase": 0.017574,
+    "kBase": 0.017728,
     "k": [
-     6.374786,
-     69.578934,
-     3.016477,
-     0.422945,
-     2.572327,
-     10.907786
+     6.358481,
+     70.248688,
+     2.998848,
+     0.421056,
+     2.377615,
+     10.759954
     ],
     "baseM": "night/Room_base_m.jpg",
     "albedoM": "night/Room_albedo_m.jpg",
