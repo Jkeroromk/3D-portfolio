@@ -16,7 +16,7 @@ import {
 } from "three";
 import { live } from "./lighting.js";
 import { MOBILE } from "./device.js";
-import { renderFlags, SCENE_UNDER } from "./renderFlags.js";
+import { renderFlags, REVEAL, SCENE_UNDER } from "./renderFlags.js";
 
 /*
  * The world around the room: a sky dome that follows the lighting preset
@@ -473,8 +473,15 @@ export default function RoomWorld() {
     u.uTime.value = time;
     u.uDay.value = 1 - night;
     u.uDeep.value.copy(live.water);
+    // light from the terrace and the room only once the print has reached it
+    const smooth = (a, b, x) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const ledOn = smooth(WATER_Y + 0.15, WATER_Y + 0.4, REVEAL.value);
+    const roomOn = smooth(WATER_Y + 0.4, WATER_Y + 1.6, REVEAL.value);
     // the LED strip under the terrace edge: warm white, on at night
-    u.uLed.value.set(1.0, 0.62, 0.3).multiplyScalar(night * I.base * 0.9);
+    u.uLed.value.set(1.0, 0.62, 0.3).multiplyScalar(night * I.base * 0.9 * ledOn);
     u.uTop.value.copy(live.skyTop);
     u.uHorizon.value.copy(live.skyHorizon);
     const L = live.layers;
@@ -484,7 +491,7 @@ export default function RoomWorld() {
         L[5][1] * 0.7 + L[0][1] * 0.25 + L[1][1] * 0.2,
         L[5][2] * 0.7 + L[0][2] * 0.25 + L[1][2] * 0.2
       )
-      .multiplyScalar(night * Math.max(I.layers[5], I.layers[0]) * 0.35);
+      .multiplyScalar(night * Math.max(I.layers[5], I.layers[0]) * 0.35 * roomOn);
   });
 
   // Render the mirror view right before the water is drawn, i.e. after every
