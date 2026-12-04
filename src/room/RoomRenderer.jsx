@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { DoubleSide, MeshBasicMaterial } from "three";
 import { live } from "./lighting.js";
 import { MOBILE } from "./device.js";
-import { renderFlags, REVEAL } from "./renderFlags.js";
+import { renderFlags, REVEAL, SCENE_UNDER } from "./renderFlags.js";
+import { createPostFx, matchToneMapping } from "./postfx.js";
 
 /*
  * Takes over rendering while the room is on screen.
@@ -20,6 +21,11 @@ import { renderFlags, REVEAL } from "./renderFlags.js";
  * and the resolution is chosen the same way. Big screens start from a pixel
  * budget so the very first frames (the print-out) are already light enough.
  * Both are only changed while the view is at rest, never mid-animation.
+ *
+ * Post: the scene goes to an off-screen HDR target first (postfx.js): the
+ * water is drawn last and refracts the real geometry under it, then bloom
+ * and the final image go to the canvas. ?fx=0 draws straight to the canvas
+ * as before; ?bloom=<strength>&bt=<threshold> tune the night glow live.
  */
 const PIXEL_BUDGET = 3.7e6; // ~2560x1440 drawn pixels
 const MIN_DPR = 0.5;
@@ -62,6 +68,18 @@ function gpuTimer(gl) {
 
 const step = (v) => Math.round(v * 20) / 20; // 0.05 steps
 
+const QS = new URLSearchParams(window.location.search);
+const FX_WANTED = QS.get("fx") !== "0" && !/OculusBrowser/.test(navigator.userAgent);
+const num = (k, d) => (QS.has(k) && !isNaN(parseFloat(QS.get(k))) ? parseFloat(QS.get(k)) : d);
+// bloom: strength and threshold by day (only the sun's glint) and at night
+const BLOOM = {
+  day: num("bloomday", 0.35),
+  night: num("bloom", 0.9),
+  dayT: 1.0,
+  nightT: num("bt", 0.62),
+  knee: 0.22,
+};
+
 export default function RoomRenderer() {
   const { gl, setDpr } = useThree();
   const size = useThree((s) => s.size);
@@ -88,6 +106,15 @@ export default function RoomRenderer() {
   }, []);
   const timer = useMemo(() => gpuTimer(gl), [gl]);
   const hidden = useMemo(() => [], []);
+  const fx = useMemo(() => {
+    if (!FX_WANTED) return null;
+    try {
+      return createPostFx(gl, { levels: MOBILE ? 5 : 6 });
+    } catch (e) {
+      console.warn("[fx] off:", e);
+      return null;
+    }
+  }, [gl]);
   const P = useRef(null);
   if (!P.current) {
     P.current = {
@@ -105,6 +132,7 @@ export default function RoomRenderer() {
       lastChange: performance.now(),
       lastCheck: 0,
       upBlockedUntil: 0,
+      patchTick: 0,
       // no timer: judge by the time between frames instead
       avg: 0,
       slow: 0,
@@ -132,6 +160,9 @@ export default function RoomRenderer() {
       gl.autoClear = true;
       depthOnly.dispose();
       timer && timer.dispose();
+      fx && fx.dispose();
+      SCENE_UNDER.on.value = 0;
+      gl.setRenderTarget(null);
     };
   }, []);
 
@@ -266,6 +297,14 @@ export default function RoomRenderer() {
   }, 1);
 
   function draw(scene, camera) {
+    if (fx && fx.ok) {
+      if (++P.current.patchTick % 60 === 1) matchToneMapping(scene);
+      if (fx.begin()) {
+        drawFx(scene, camera);
+        return;
+      }
+      console.warn("[fx] off: render target not supported here");
+    }
     const usePrepass = !MOBILE && live.night > 0.02;
     if (!usePrepass) {
       gl.autoClear = true;
@@ -274,6 +313,10 @@ export default function RoomRenderer() {
     }
     gl.autoClear = false;
     gl.clear();
+    drawPrepassed(scene, camera);
+  }
+
+  function drawPrepassed(scene, camera) {
     hidden.length = 0;
     renderFlags.hideInPrepass.forEach((shouldHide, obj) => {
       if (obj.visible && shouldHide(obj)) {
@@ -288,6 +331,35 @@ export default function RoomRenderer() {
     renderFlags.prepass = false;
     hidden.forEach((o) => (o.visible = true));
     gl.render(scene, camera);
+  }
+
+  // off-screen: everything but the water, then the water on top (it reads the
+  // colour and depth drawn so far), then bloom and the canvas
+  const after = useMemo(() => [], []);
+  function drawFx(scene, camera) {
+    gl.autoClear = false;
+    after.length = 0;
+    for (const o of renderFlags.afterWater) {
+      if (o.visible) {
+        o.visible = false;
+        after.push(o);
+      }
+    }
+    if (!MOBILE && live.night > 0.02) drawPrepassed(scene, camera);
+    else gl.render(scene, camera);
+    after.forEach((o) => (o.visible = true));
+
+    SCENE_UNDER.color.value = fx.rt.texture;
+    SCENE_UNDER.depth.value = fx.rt.depthTexture;
+    SCENE_UNDER.on.value = 1;
+    for (const o of after) {
+      gl.setRenderTarget(fx.rt);
+      gl.render(o, camera);
+    }
+    SCENE_UNDER.on.value = 0;
+
+    const n = live.night;
+    fx.end(BLOOM.day + (BLOOM.night - BLOOM.day) * n, BLOOM.dayT + (BLOOM.nightT - BLOOM.dayT) * n, BLOOM.knee);
   }
 
   return null;

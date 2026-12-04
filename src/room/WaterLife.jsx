@@ -425,7 +425,13 @@ function Fireflies() {
     const o = pts.current;
     if (!o) return;
     renderFlags.hideInPrepass.set(o, () => true);
-    return () => renderFlags.hideInPrepass.delete(o);
+    // over the water: drawn after it
+    renderFlags.afterWater.push(o);
+    return () => {
+      renderFlags.hideInPrepass.delete(o);
+      const i = renderFlags.afterWater.indexOf(o);
+      if (i >= 0) renderFlags.afterWater.splice(i, 1);
+    };
   }, []);
   return <points ref={pts} geometry={geo} material={mat} frustumCulled={false} />;
 }

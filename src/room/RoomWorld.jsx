@@ -16,7 +16,7 @@ import {
 } from "three";
 import { live } from "./lighting.js";
 import { MOBILE } from "./device.js";
-import { renderFlags } from "./renderFlags.js";
+import { renderFlags, SCENE_UNDER } from "./renderFlags.js";
 
 /*
  * The world around the room: a sky dome that follows the lighting preset
@@ -26,6 +26,12 @@ import { renderFlags } from "./renderFlags.js";
  * turquoise in the shallows and deeper blue further out. The reflection only renders the
  * meshes on REFLECT_LAYER, at reduced resolution; phones skip it and reflect
  * the sky colour only.
+ *
+ * Refraction: the water is drawn after everything else (see RoomRenderer), so
+ * it can look up the colour and depth of what is really under it - the
+ * terrace walls and steps going down into the water, the floats, the ducks'
+ * undersides - along the bent view ray. Where the ray meets nothing but sea
+ * floor, the sand is computed here.
  */
 
 export const REFLECT_LAYER = 1;
@@ -119,6 +125,12 @@ const waterFragment = /* glsl */ `
   uniform vec4 uTerrace;  // centre xz, half size xz of the terrace body
   uniform vec4 uSteps;    // x0, x1, z0, z1 of the steps going into the water
   uniform vec4 uRipples[${MAX_RIPPLES}];
+  uniform sampler2D uScene;      // what was drawn before the water
+  uniform sampler2D uSceneDepth;
+  uniform float uHasScene;
+  uniform mat4 uProj;
+  uniform mat4 uProjInv;
+  uniform mat4 uViewInv;
   varying vec3 vWorld;
   varying vec4 vReflect;
 
@@ -262,6 +274,32 @@ const waterFragment = /* glsl */ `
     return col;
   }
 
+  // March the bent ray through the scene drawn so far: the first submerged
+  // surface it passes behind. Returns false if it only finds open water.
+  bool sceneUnder(vec3 p, vec3 r, float reach, out vec3 col, out vec3 hit) {
+    for (int i = 1; i <= 6; i++) {
+      vec3 q = p + r * (reach * float(i) / 6.0);
+      vec4 vq = viewMatrix * vec4(q, 1.0);
+      vec4 c = uProj * vq;
+      vec2 ndc = c.xy / c.w;
+      vec2 uv = ndc * 0.5 + 0.5;
+      if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return false;
+      float z = texture2D(uSceneDepth, uv).r;
+      if (z >= 0.99999) continue; // sky
+      vec4 g = uProjInv * vec4(ndc, z * 2.0 - 1.0, 1.0);
+      g.xyz /= g.w;
+      float behind = g.z - vq.z; // > 0: the ray point is behind what's drawn there
+      if (behind > -0.015) {
+        hit = (uViewInv * vec4(g.xyz, 1.0)).xyz;
+        // only things under the surface, and not something far in front of the ray
+        if (hit.y > ${WATER_Y.toFixed(3)} - 0.005 || behind > 0.7) return false;
+        col = texture2D(uScene, uv).rgb;
+        return true;
+      }
+    }
+    return false;
+  }
+
   void main() {
     vec3 s = surface(vWorld.xz);
     vec3 n = normalize(vec3(-s.y, 1.0, -s.z));
@@ -285,6 +323,16 @@ const waterFragment = /* glsl */ `
     float path;
     float depth;
     vec3 bed = underwater(vWorld, rd, path, depth);
+    if (uHasScene > 0.5) {
+      vec3 sc;
+      vec3 hit;
+      if (sceneUnder(vWorld, rd, min(path, 3.0), sc, hit)) {
+        path = distance(vWorld, hit);
+        depth = ${WATER_Y.toFixed(3)} - hit.y;
+        // the baked surfaces already carry their light; add the moving caustics by day
+        bed = sc * (0.9 + 0.45 * caustics(hit.xz + hit.y * 1.3) * exp(-depth * 0.5) * uDay);
+      }
+    }
     float L = path + depth; // light goes down to the bed and back up to the eye
     vec3 sigma = mix(vec3(0.9, 0.5, 0.35), vec3(0.36, 0.09, 0.065), uDay);
     vec3 T = exp(-sigma * L);
@@ -354,6 +402,12 @@ export default function RoomWorld() {
           uTerrace: { value: terrace.rect },
           uSteps: { value: terrace.steps },
           uRipples: { value: ripples },
+          uScene: SCENE_UNDER.color,
+          uSceneDepth: SCENE_UNDER.depth,
+          uHasScene: SCENE_UNDER.on,
+          uProj: { value: new Matrix4() },
+          uProjInv: { value: new Matrix4() },
+          uViewInv: { value: new Matrix4() },
         },
         vertexShader: waterVertex,
         fragmentShader: waterFragment,
@@ -427,10 +481,18 @@ export default function RoomWorld() {
   // Render the mirror view right before the water is drawn, i.e. after every
   // useFrame has moved the camera, so the reflection never lags a frame.
   useEffect(() => {
-    if (!reflect || !water.current) return;
-    water.current.onBeforeRender = (renderer, _scene, camera) => {
+    if (!water.current) return;
+    const w = water.current;
+    // drawn last, on top of the finished scene (when the renderer can)
+    renderFlags.afterWater.unshift(w);
+    w.onBeforeRender = (renderer, _scene, camera) => {
       if (renderFlags.prepass) return; // depth pre-pass: no reflection needed
       const gl = renderer;
+      const u = waterMat.uniforms;
+      u.uProj.value.copy(camera.projectionMatrix);
+      u.uProjInv.value.copy(camera.projectionMatrixInverse);
+      u.uViewInv.value.copy(camera.matrixWorld);
+      if (!reflect) return;
 
       // mirror the camera in the water plane (as three's Reflector does)
       const { normal, point, view, target, look, rot, plane, clip, q } = tmp;
@@ -473,7 +535,12 @@ export default function RoomWorld() {
       gl.setRenderTarget(prevTarget);
       gl.setClearAlpha(prevClear);
     };
-  }, [reflect, scene, tmp]);
+    return () => {
+      const i = renderFlags.afterWater.indexOf(w);
+      if (i >= 0) renderFlags.afterWater.splice(i, 1);
+      w.onBeforeRender = () => {};
+    };
+  }, [reflect, scene, tmp, waterMat]);
 
   return (
     <>
