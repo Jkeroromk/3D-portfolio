@@ -386,14 +386,14 @@
      "night/Terrace_layersA.jpg",
      "night/Terrace_layersB.jpg"
     ],
-    "kBase": 94.413834,
+    "kBase": 4.886796,
     "k": [
-     0.064339,
-     0.024263,
-     1.183901,
-     0.086616,
-     0.139095,
-     0.063876
+     0.061852,
+     0.024665,
+     1.103305,
+     0.08333,
+     0.148203,
+     0.073587
     ],
     "baseM": "night/Terrace_base_m.jpg",
     "albedoM": "night/Terrace_albedo_m.jpg",

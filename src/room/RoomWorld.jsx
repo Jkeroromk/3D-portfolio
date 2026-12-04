@@ -174,7 +174,7 @@ const waterFragment = /* glsl */ `
   // white sand, shallow by the terrace and shelving away from it
   float bedDepth(vec2 p) {
     float d = max(rectDist(p, uTerrace.xy, uTerrace.zw), 0.0);
-    return 0.36 + 0.11 * d + 0.0045 * d * d;
+    return 0.36 + 0.16 * d + 0.01 * d * d;
   }
   vec2 hash2(vec2 p) {
     p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -253,7 +253,7 @@ const waterFragment = /* glsl */ `
     vec3 base = wall ? vec3(0.80, 0.77, 0.70) : sand(hit.xz);
     // daylight, with caustics; at night the LED strip washes the nearby sand
     float c = wall ? 0.35 * caustics(hit.xz + hit.y * 1.3) : caustics(hit.xz);
-    vec3 sun = vec3(1.0, 0.98, 0.92) * (0.85 + 0.55 * c * exp(-depth * 0.3));
+    vec3 sun = vec3(1.0, 0.98, 0.92) * (0.85 + 0.32 * c * exp(-depth * 0.35));
     vec3 moon = vec3(0.04, 0.055, 0.09);
     vec3 led = uLed * (wall ? exp(-depth * 3.5) * 1.2 : exp(-d * 3.0) * 0.35);
     vec3 glow = uGlow * exp(-d * 1.1) * 0.6;
@@ -285,7 +285,7 @@ const waterFragment = /* glsl */ `
     float depth;
     vec3 bed = underwater(vWorld, rd, path, depth);
     float L = path + depth; // light goes down to the bed and back up to the eye
-    vec3 sigma = mix(vec3(0.9, 0.5, 0.35), vec3(0.30, 0.07, 0.055), uDay);
+    vec3 sigma = mix(vec3(0.9, 0.5, 0.35), vec3(0.36, 0.09, 0.065), uDay);
     vec3 T = exp(-sigma * L);
     vec3 scatter = mix(uDeep * 0.8, vec3(0.03, 0.30, 0.40), uDay);
     vec3 under = bed * T + scatter * (1.0 - T);
