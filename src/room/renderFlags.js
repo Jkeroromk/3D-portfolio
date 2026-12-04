@@ -2,7 +2,7 @@
 
 // World height below which the room is visible (the scan-line "print").
 // Shared by every room material and by the depth pre-pass.
-export const REVEAL = { value: 10 };
+export const REVEAL = { value: -100 }; // nothing printed until the room sets it
 
 // The scene under the water, for the water's refraction: colour and depth of
 // everything drawn before the water (set by the room renderer while it draws
