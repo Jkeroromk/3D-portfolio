@@ -761,6 +761,96 @@ html[data-mode="macbook"] #root {
   background: rgba(12, 12, 16, 0.85);
 }
 
+/* guided tour */
+.room-tour-link {
+  border: none;
+  background: var(--accent);
+  color: #0c0d11;
+  font: 600 11px var(--ui-font);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 9px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 0 0 0 var(--accent);
+  animation: tour-invite 2.4s ease-out 3.5s 3;
+  transition: transform 0.15s ease;
+}
+
+.room-tour-link:hover {
+  transform: scale(1.04);
+}
+
+@keyframes tour-invite {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+
+.room-card {
+  overflow: hidden;
+}
+
+.room-card__step {
+  align-self: center;
+  font: 600 11px var(--ui-font);
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.55);
+  padding: 0 4px;
+}
+
+.room-card__back--quiet {
+  border-color: transparent;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.room-card__timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  animation: tour-timer linear forwards;
+}
+
+@keyframes tour-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* short notes, e.g. after the tour */
+.room-note {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 9999;
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: rgba(14, 14, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: 13px var(--ui-font);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.room-note--on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 1.2s;
+}
+
 /* background music */
 .bgm {
   display: flex;
@@ -907,6 +997,11 @@ html[data-mode="macbook"] #root {
     bottom: auto;
     top: 18px;
     left: 18px;
+    flex-wrap: wrap;
+    max-width: calc(100vw - 80px);
+  }
+  .bgm {
+    max-width: 170px;
   }
   .room-hint {
     display: none;
