@@ -15,6 +15,7 @@ import {
   Quaternion,
   Ray,
   ShaderMaterial,
+  NoColorSpace,
   SRGBColorSpace,
   Spherical,
   TextureLoader,
@@ -23,7 +24,7 @@ import {
 } from "three";
 import { HOTSPOTS, ROOM_BASE } from "./roomConfig.js";
 import { MOBILE } from "./device.js";
-import RoomWorld, { REFLECT_LAYER, WATER_Y } from "./RoomWorld.jsx";
+import RoomWorld, { addRipple, REFLECT_LAYER, terrace, WATER_Y } from "./RoomWorld.jsx";
 import WaterLife from "./WaterLife.jsx";
 import RoomRenderer from "./RoomRenderer.jsx";
 import HotspotHints from "./HotspotHints.jsx";
@@ -66,14 +67,17 @@ const pick = (full, mobile) => (MOBILE && mobile) || full;
 const bitmapLoader = new ImageBitmapLoader(lateManager);
 bitmapLoader.setOptions({ imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" });
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-function loadBitmapTexture(url, anisotropy) {
+function loadBitmapTexture(url, anisotropy, raw = false) {
   return new Promise((res) =>
     bitmapLoader.load(
       ROOM_BASE + url,
       (bmp) => {
         const t = new Texture(bmp);
         t.needsUpdate = true;
-        res(prepTexture(t, anisotropy));
+        prepTexture(t, anisotropy);
+        // log-encoded light data: read the bytes as they are
+        if (raw) t.colorSpace = NoColorSpace;
+        res(t);
       },
       undefined,
       () => res(null)
@@ -130,7 +134,9 @@ const vertex = /* glsl */ `
 // First appearance: a scan line sweeps up from the floor and "prints" the
 // room. Every room material shares these two uniforms.
 const REVEAL_EDGE = { value: new Vector3() }; // scan-line colour (preset accent)
-const REVEAL_FROM = WATER_Y - 0.05; // start at the waterline so the plinth prints too
+// start at the sea floor by the terrace (0.36 m down): the water is clear, so
+// the submerged walls print up through it, and nothing shows before that
+const REVEAL_FROM = WATER_Y - 0.4;
 const REVEAL_TO = FLOOR_Y + 2.9;
 const REVEAL_TIME = 2.6;
 const revealChunk = /* glsl */ `
@@ -192,19 +198,26 @@ const bakedFragment = /* glsl */ `
   uniform float uExposure;
   uniform float uContrast;
   uniform vec3 uCol[6];
+  // 0: light stored as sRGB-encoded linear values; otherwise log2(1 + A) of a
+  // log curve, x = log2(1 + A * v) / log2(1 + A), even precision from the
+  // darkest corner to the brightest lamp
+  uniform float uEnc;
   varying vec2 vUv;
   ${revealChunk}
   ${agx}
+  vec3 dec(vec3 x) {
+    return uEnc > 0.0 ? (exp2(x * uEnc) - 1.0) / (exp2(uEnc) - 1.0) : x;
+  }
   void main() {
     vec3 day = texture2D(uDay, vUv).rgb * uDayGain;
     vec3 col = day;
     if (uNight > 0.001) {
       vec3 albedo = texture2D(uAlbedo, vUv).rgb;
-      vec3 la = texture2D(uLA, vUv).rgb;
-      vec3 lb = texture2D(uLB, vUv).rgb;
+      vec3 la = dec(texture2D(uLA, vUv).rgb);
+      vec3 lb = dec(texture2D(uLB, vUv).rgb);
       vec3 light = uCol[0] * la.r + uCol[1] * la.g + uCol[2] * la.b
                  + uCol[3] * lb.r + uCol[4] * lb.g + uCol[5] * lb.b;
-      vec3 hdr = texture2D(uBase, vUv).rgb * uBaseK + albedo * light;
+      vec3 hdr = dec(texture2D(uBase, vUv).rgb) * uBaseK + albedo * light;
       col = mix(day, agx(hdr * uExposure), uNight);
     }
     gl_FragColor = vec4(revealed(col), uOpacity);
@@ -243,6 +256,7 @@ function bakedMaterial(day, blank) {
     uExposure: { value: EXPOSURE },
     uContrast: { value: CONTRAST },
     uCol: { value: LAYER_NAMES.map(() => new Vector3()) },
+    uEnc: { value: 0 },
   };
   u.uLA = { value: blank };
   u.uLB = { value: blank };
@@ -293,6 +307,8 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 function Room({ manifest, onHotspot }) {
   const { gl, scene: rootScene, camera } = useThree();
   const { scene } = useGLTF(ROOM_BASE + manifest.glb, true);
+  // the terrace the room stands on and its plants come as their own files
+  const extras = useGLTF((manifest.extras || []).map((f) => ROOM_BASE + f), true);
   const dayTextures = useLoader(
     TextureLoader,
     manifest.bakes.map((b) => ROOM_BASE + pick(b.day, b.dayM))
@@ -302,6 +318,13 @@ function Room({ manifest, onHotspot }) {
 
   const room = useMemo(() => {
     if (scene.userData.room) return scene.userData.room;
+    // merge the extra files into the room scene, so they're one model
+    extras.forEach((g) => [...g.scene.children].forEach((c) => scene.add(c)));
+    if (manifest.terrace) {
+      // the old stone plinth is replaced by the terrace
+      const old = scene.getObjectByName("Bake_Plinth");
+      if (old) old.parent.remove(old);
+    }
     const blank = prepTexture(new TextureLoader(lateManager).load(ROOM_BASE + "black.png"));
     const baked = [];
     const glows = [];
@@ -421,22 +444,58 @@ function Room({ manifest, onHotspot }) {
         };
       });
 
-    // Only the room shell and the plinth show in the water (the reflection is
-    // seen from below the floor, so the furniture never appears in it)
-    ["Bake_Room", "Bake_Plinth"].forEach((n) => {
-      const o = scene.getObjectByName(n);
-      if (o) o.layers.enable(REFLECT_LAYER);
-    });
+    // Only the room shell and what is outside it show in the water (the
+    // reflection is seen from below the floor, so the furniture never appears)
+    const outside = (o) => /^(Bake_Plinth|Bake_Terrace|Float_|Plant_)/.test(o.name);
+    scene.getObjectByName("Bake_Room")?.layers.enable(REFLECT_LAYER);
+    scene.traverse((o) => o.isMesh && outside(o) && o.layers.enable(REFLECT_LAYER));
 
-    // Centre the room on the origin with the floor at FLOOR_Y (the plinth
-    // under the floor is left out so the framing stays the same)
-    const plinth = scene.getObjectByName("Bake_Plinth");
-    const plinthParent = plinth && plinth.parent;
-    if (plinth) plinthParent.remove(plinth);
+    // Centre the room on the origin with the floor at FLOOR_Y (the terrace
+    // under and around it is left out so the framing stays the same)
+    const aside = scene.children.filter(outside);
+    aside.forEach((o) => scene.remove(o));
     const bb = new Box3().setFromObject(scene);
-    if (plinth) plinthParent.add(plinth);
+    aside.forEach((o) => scene.add(o));
     const c = bb.getCenter(new Vector3());
     const offset = new Vector3(-c.x, FLOOR_Y - bb.min.y, -c.z);
+
+    // the terrace's footprint, for the water (sea floor, ripples) and the ducks
+    if (manifest.terrace) {
+      const [x0, x1, z0, z1] = manifest.terrace.body;
+      terrace.rect.set((x0 + x1) / 2 + offset.x, (z0 + z1) / 2 + offset.z, (x1 - x0) / 2, (z1 - z0) / 2);
+      const st = manifest.terrace.steps;
+      if (st) terrace.steps.set(st[0] + offset.x, st[1] + offset.x, st[2] + offset.z, st[3] + offset.z);
+    }
+
+    // plants: leaves are cut-outs lit by the prop lights, kept out of the depth pre-pass
+    const plants = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.name.startsWith("Plant_")) return;
+      const m = o.material;
+      m.alphaTest = 0.5;
+      m.transparent = false;
+      m.side = DoubleSide;
+      m.roughness = 0.85;
+      m.metalness = 0;
+      renderFlags.hideInPrepass.set(o, () => true);
+      plants.push({ mesh: o });
+    });
+
+    // things floating in the water bob on the swell, each about its own centre
+    const floats = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.name.startsWith("Float_")) return;
+      floats.push(o);
+    });
+    const bobbers = floats.map((o, i) => {
+      const box = new Box3().setFromObject(o);
+      const pivot = new Group();
+      pivot.position.copy(box.getCenter(new Vector3()));
+      scene.add(pivot);
+      scene.updateMatrixWorld(true);
+      pivot.attach(o);
+      return { pivot, rest: pivot.position.clone(), phase: i * 1.7 + 0.4, big: o.name === "Float_Boat", box };
+    });
 
     // transparent bits stay out of the depth pre-pass
     nightOnly.forEach((n) => renderFlags.hideInPrepass.set(n.mesh, () => true));
@@ -446,8 +505,16 @@ function Room({ manifest, onHotspot }) {
     const lowY = (mesh) => new Box3().setFromObject(mesh).min.y + offset.y;
     lit.forEach((l) => (l.minY = lowY(l.mesh)));
     nightOnly.forEach((n) => (n.minY = lowY(n.mesh)));
+    plants.forEach((p) => (p.minY = lowY(p.mesh)));
+    // where the floats are, so the ducks can swim round them
+    terrace.floats = bobbers.map((b) => {
+      const s = b.box.getSize(new Vector3());
+      return { x: b.rest.x + offset.x, z: b.rest.z + offset.z, r: Math.hypot(s.x, s.z) / 2 };
+    });
 
     const r = {
+      plants,
+      bobbers,
       baked,
       glows,
       lit,
@@ -464,7 +531,7 @@ function Room({ manifest, onHotspot }) {
     };
     scene.userData.room = r;
     return r;
-  }, [scene, manifest, dayTextures]);
+  }, [scene, manifest, dayTextures, extras]);
 
   // share hotspot positions (in world space) with the camera controller
   useEffect(() => {
@@ -504,12 +571,14 @@ function Room({ manifest, onHotspot }) {
       for (const g of room.baked) {
         const n = g.night;
         const urls = [pick(n.base, n.baseM), pick(n.albedo, n.albedoM), ...(MOBILE && n.layersM ? n.layersM : n.layers)];
-        const tex = await Promise.all(urls.map((u) => loadBitmapTexture(u, 4)));
+        // base and light layers are raw bytes when log-encoded; albedo is always sRGB
+        const tex = await Promise.all(urls.map((u, i) => loadBitmapTexture(u, 4, !!n.enc && i !== 1)));
         const up = [];
         for (const t of tex) up.push(await uploadTexture(gl, t));
         Object.assign(g.lo, { base: up[0], albedo: up[1], la: up[2], lb: up[3] });
         applyTextures(g);
         g.mat.userData.kBase = n.kBase;
+        g.mat.uniforms.uEnc.value = n.enc || 0;
         g.mat.userData.k = n.k;
       }
       room.nightLoaded = true;
@@ -550,7 +619,8 @@ function Room({ manifest, onHotspot }) {
         }
         const hi = {};
         for (const [k, url] of Object.entries(jobs)) {
-          hi[k] = await uploadTexture(gl, await loadBitmapTexture(url, k === "day" ? 8 : 4));
+          const raw = !!(n && n.enc) && (k === "base" || k === "la" || k === "lb");
+          hi[k] = await uploadTexture(gl, await loadBitmapTexture(url, k === "day" ? 8 : 4, raw));
           if (cancelled) {
             Object.values(hi).forEach(disposeTexture);
             return;
@@ -689,6 +759,24 @@ function Room({ manifest, onHotspot }) {
     });
 
     room.fans.forEach((f) => f.pivot.rotateOnAxis(f.axis, f.speed * dt));
+
+    // plants are lit by the prop lights; at night they sit mostly in the dark
+    room.plants.forEach((p) => {
+      p.mesh.visible = REVEAL.value > p.minY;
+      p.mesh.material.color.setScalar((1 - 0.6 * night) * Math.max(I.day, I.base));
+    });
+
+    // floats ride the swell: a slow heave, a little roll and pitch
+    {
+      const t = state.clock.elapsedTime;
+      room.bobbers.forEach((b) => {
+        const k = b.big ? 0.6 : 1;
+        b.pivot.position.y = b.rest.y + Math.sin(t * 1.1 + b.phase) * 0.018 * k;
+        b.pivot.rotation.set(Math.sin(t * 0.9 + b.phase) * 0.035 * k, Math.sin(t * 0.23 + b.phase) * 0.05, Math.sin(t * 1.3 + b.phase * 1.3) * 0.03 * k);
+        // now and then a float makes a small ring
+        if (Math.sin(t * 0.37 + b.phase * 3.1) > 0.9995) addRipple(b.pivot.position.x + room.offset.x, b.pivot.position.z + room.offset.z, 0.35);
+      });
+    }
 
     if (room.chair) {
       const c = room.chair;

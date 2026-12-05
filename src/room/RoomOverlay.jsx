@@ -339,8 +339,8 @@ function Credits() {
         <div className="room-credits__eyebrow">The room</div>
         <h2>Credits</h2>
         <p className="room-credits__lead">
-          My room, rebuilt and lit in Blender. A lot of what's on the desk came from these generous Sketchfab artists,
-          used under <strong>CC BY 4.0</strong>.
+          My room, rebuilt and lit in Blender. A lot of what's in it came from these generous Sketchfab artists,
+          used under <strong>CC BY 4.0</strong>, and from Poly Haven (CC0).
         </p>
         {CREDITS.map((section) => (
           <section key={section.group} className="room-credits__section">

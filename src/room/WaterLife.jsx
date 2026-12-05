@@ -16,13 +16,13 @@ import {
 } from "three";
 import { live } from "./lighting.js";
 import { getRoomState, useRoomState } from "./roomStore.js";
-import { addRipple, PLINTH_HALF, REFLECT_LAYER, WATER_Y } from "./RoomWorld.jsx";
+import { addRipple, REFLECT_LAYER, terrace, WATER_Y } from "./RoomWorld.jsx";
 import { ROOM_BASE } from "./roomConfig.js";
 import { renderFlags } from "./renderFlags.js";
 
 /*
  * Life on the water:
- *  - rubber ducks drifting round the plinth; now and then one dives and pops
+ *  - rubber ducks drifting round the terrace; now and then one dives and pops
  *    up somewhere else. Click one: squeak, spin, heart. Find all 5 for a parade.
  *  - at night: fireflies and the odd koi jump.
  * Models: "Yellow rubber duck" by sanch_aozz, "Koi Fish" by 7plus (Sketchfab, CC BY 4.0).
@@ -52,17 +52,40 @@ const DUCK_HEIGHT = 0.36; // toy-sized next to the room, big enough to spot
 const DUCK_YAW = 0;
 const rand = (a, b) => a + Math.random() * (b - a);
 
-// A point on the water at angle a, r metres out from the plinth's edge. The
-// path is a squarish superellipse hugging the rectangular plinth, so nothing
-// cuts through its corners.
+// A point on the water at angle a, r metres out from the terrace's edge. The
+// path is a squarish superellipse hugging the rectangular terrace, so nothing
+// cuts through its corners (the steps stick out at the front: keep r > 1.4
+// there or the ducks swim through them).
 function ringPoint(a, r, out = new Vector3()) {
-  const A = PLINTH_HALF.x + r;
-  const B = PLINTH_HALF.y + r;
+  const T = terrace.rect;
+  const s0 = Math.sin(a);
+  const extra = s0 > 0.55 ? 1.45 * Math.min(1, (s0 - 0.55) / 0.25) : 0; // round the steps
+  const A = T.z + r;
+  const B = T.w + r + extra;
   const c = Math.cos(a);
   const s = Math.sin(a);
   const n = 6;
   const k = 1 / Math.pow(Math.pow(Math.abs(c) / A, n) + Math.pow(Math.abs(s) / B, n), 1 / n);
-  return out.set(c * k, WATER_Y, s * k);
+  return out.set(T.x + c * k, WATER_Y, T.y + s * k);
+}
+
+// Ducks swim round the floats (ring, board, mattress, boat) and the steps
+// instead of through them: push the point out of each one's circle.
+const CLEAR = 0.22; // a duck's half width plus a little water
+function keepClear(p) {
+  for (const f of terrace.floats) {
+    const dx = p.x - f.x;
+    const dz = p.z - f.z;
+    const d = Math.hypot(dx, dz) || 1e-4;
+    const need = f.r + CLEAR;
+    if (d < need) {
+      p.x = f.x + (dx / d) * need;
+      p.z = f.z + (dz / d) * need;
+    }
+  }
+  const S = terrace.steps; // x0, x1, z0, z1
+  if (p.x > S.x - CLEAR && p.x < S.y + CLEAR && p.z < S.w + CLEAR && p.z > S.z) p.z = S.w + CLEAR;
+  return p;
 }
 const _a = new Vector3();
 const _b = new Vector3();
@@ -162,7 +185,15 @@ function Ducks() {
     if (pr.start) {
       pr.start = false;
       pr.until = t + 14;
-      ducks.forEach((d) => d.state !== "float" && (d.state = "rising"));
+      pr.t0 = t;
+      pr.a0 = ducks[0].angle;
+      ducks.forEach((d, n) => {
+        if (d.state !== "float") d.state = "rising";
+        // the angles keep growing as ducks circle; bring each within half a
+        // turn of its place in the line, or it would spin round to catch up
+        const target = pr.a0 - n * 0.32;
+        d.angle += Math.PI * 2 * Math.round((target - d.angle) / (Math.PI * 2));
+      });
       toast("You found all 5 ducks 🦆  Parade time!");
     }
     const inParade = pr.until > t;
@@ -194,7 +225,7 @@ function Ducks() {
       let dir = Math.sign(d.speed) || 1;
       if (inParade) {
         // all five in a row, swimming round the room
-        const target = t * 0.22 - n * 0.32;
+        const target = pr.a0 + (t - pr.t0) * 0.22 - n * 0.32;
         d.angle += (target - d.angle) * Math.min(1, dt * 1.5);
         d.radius += (0.7 - d.radius) * Math.min(1, dt);
         dir = 1;
@@ -202,6 +233,7 @@ function Ducks() {
         d.angle += d.speed * dt;
       }
       ringPoint(d.angle, d.radius, p);
+      keepClear(p);
       // direction of travel along the ring
       const [dx, dz] = ringTangent(d.angle, d.radius, dir);
       d.spin = Math.max(0, d.spin - dt * 9);
@@ -393,7 +425,13 @@ function Fireflies() {
     const o = pts.current;
     if (!o) return;
     renderFlags.hideInPrepass.set(o, () => true);
-    return () => renderFlags.hideInPrepass.delete(o);
+    // over the water: drawn after it
+    renderFlags.afterWater.push(o);
+    return () => {
+      renderFlags.hideInPrepass.delete(o);
+      const i = renderFlags.afterWater.indexOf(o);
+      if (i >= 0) renderFlags.afterWater.splice(i, 1);
+    };
   }, []);
   return <points ref={pts} geometry={geo} material={mat} frustumCulled={false} />;
 }

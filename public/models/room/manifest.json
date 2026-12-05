@@ -11,15 +11,16 @@
      "night/Room_layersA.jpg",
      "night/Room_layersB.jpg"
     ],
-    "kBase": 0.017574,
+    "kBase": 0.019592,
     "k": [
-     6.374786,
-     69.578934,
-     3.016477,
-     0.422945,
-     2.572327,
-     10.907786
+     6.953125,
+     137.375,
+     3.265625,
+     0.615723,
+     4.695312,
+     11.117188
     ],
+    "enc": 12.000352,
     "baseM": "night/Room_base_m.jpg",
     "albedoM": "night/Room_albedo_m.jpg",
     "layersM": [
@@ -370,23 +371,68 @@
    }
   },
   {
-   "mesh": "Bake_Plinth",
-   "day": "bake/Plinth_day.jpg",
+   "meshes": [
+    "Bake_Terrace"
+   ],
+   "day": "bake/Terrace_day.jpg",
+   "dayM": "bake/Terrace_day_m.jpg",
    "night": {
-    "base": "night/Plinth_base.jpg",
-    "albedo": "night/Plinth_albedo.jpg",
+    "base": "night/Terrace_base.jpg",
+    "albedo": "night/Terrace_albedo.jpg",
     "layers": [
-     "night/Plinth_layersA.jpg",
-     "night/Plinth_layersB.jpg"
+     "night/Terrace_layersA.jpg",
+     "night/Terrace_layersB.jpg"
     ],
-    "kBase": 0.009745,
+    "kBase": 71.4375,
     "k": [
-     0.042651,
-     0.007267,
-     1.272624,
-     0.091242,
-     0.083152,
-     0.002674
+     0.047791,
+     0.006817,
+     1.739258,
+     0.096619,
+     0.158691,
+     0.064697
+    ],
+    "enc": 12.000352,
+    "baseM": "night/Terrace_base_m.jpg",
+    "albedoM": "night/Terrace_albedo_m.jpg",
+    "layersM": [
+     "night/Terrace_layersA_m.jpg",
+     "night/Terrace_layersB_m.jpg"
+    ]
+   }
+  },
+  {
+   "meshes": [
+    "Bake_TerraceProps",
+    "Float_Ring",
+    "Float_Board",
+    "Float_Boat",
+    "Float_Mat"
+   ],
+   "day": "bake/TerraceProps_day.jpg",
+   "dayM": "bake/TerraceProps_day_m.jpg",
+   "night": {
+    "base": "night/TerraceProps_base.jpg",
+    "albedo": "night/TerraceProps_albedo.jpg",
+    "layers": [
+     "night/TerraceProps_layersA.jpg",
+     "night/TerraceProps_layersB.jpg"
+    ],
+    "kBase": 71.0625,
+    "k": [
+     0.067932,
+     0.022034,
+     0.417725,
+     0.063293,
+     0.170166,
+     0.079285
+    ],
+    "enc": 12.000352,
+    "baseM": "night/TerraceProps_base_m.jpg",
+    "albedoM": "night/TerraceProps_albedo_m.jpg",
+    "layersM": [
+     "night/TerraceProps_layersA_m.jpg",
+     "night/TerraceProps_layersB_m.jpg"
     ]
    }
   }
@@ -916,5 +962,23 @@
     -0.015
    ]
   }
- ]
+ ],
+ "extras": [
+  "terrace.glb",
+  "plants.glb"
+ ],
+ "terrace": {
+  "body": [
+   -5.21,
+   0.73,
+   -0.56,
+   4.68
+  ],
+  "steps": [
+   -2.4,
+   -0.4,
+   4.7,
+   6.06
+  ]
+ }
 }
